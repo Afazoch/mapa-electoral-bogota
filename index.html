@@ -30,6 +30,7 @@ h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
 .seg button{border:0;background:transparent;color:var(--ink);padding:7px 14px;font:inherit;cursor:pointer}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.seg button:disabled{opacity:.4;cursor:not-allowed}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .seg button[aria-pressed="true"]{color:#10141a}}
 select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);max-width:100%}
 label.lbl{color:var(--muted);font-size:13px;margin-right:6px}
@@ -84,11 +85,15 @@ td small{color:var(--muted);display:block;font-size:12px}
 <body>
 <header>
   <h1>Mapa electoral de Bogotá · Congreso 2022</h1>
-  <div class="sub">Votos por localidad, elecciones del 13 de marzo de 2022. Haz clic en una localidad o en un puesto de votación para ver el detalle.</div>
+  <div class="sub">Votos por localidad, elecciones del 13 de marzo de 2022. Haz clic en una localidad, una UPZ o un puesto de votación para ver el detalle.</div>
   <div class="controls">
     <div class="seg" id="segVista" role="group" aria-label="Corporación">
       <button data-v="senado" aria-pressed="true">Senado</button>
       <button data-v="camara" aria-pressed="false">Cámara</button>
+    </div>
+    <div class="seg" id="segNivel" role="group" aria-label="Nivel geográfico">
+      <button data-v="loc" aria-pressed="true">Localidades</button>
+      <button data-v="upz" aria-pressed="false">UPZ</button>
     </div>
     <div>
       <label class="lbl" for="selModo">Colorear por</label>
@@ -149,12 +154,13 @@ function mezclar(hex, t){ // t=0 blanco, t=1 color
 const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 
 // ---------- Estado ----------
-let D, geo, capa, leyenda, vista = 'senado', modo = 'ganador', seleccion = null;
+let D, leyenda, vista = 'senado', modo = 'ganador', nivel = 'loc', seleccion = null;
+const capas = {loc: null, upz: null};
 const panel = document.getElementById('panel');
 const map = L.map('map', {zoomControl:true, attributionControl:true});
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
-  maxZoom: 18, subdomains:'abcd',
-  attribution: '&copy; OpenStreetMap &copy; CARTO · Límites: IDECA · Votos: Registraduría'
+const oscuro = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${oscuro ? 'Dark' : 'Light'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
+  maxZoom: 16, attribution: 'Mapa base &copy; Esri · Límites: capa de UPZ de Bogotá · Votos: Registraduría'
 }).addTo(map);
 map.setView([4.63,-74.1], 11);
 
@@ -163,21 +169,18 @@ function aviso(html){
   document.getElementById('aviso').style.display = 'flex';
 }
 
-// ---------- Unir el GeoJSON con el código de localidad (1–20) ----------
+// ---------- Unir el GeoJSON de localidades con el código (1–20) ----------
 function codigoDe(props){
-  const NOMBRES = D.localidades;
-  // 1) un campo de código con valor 1..20
   for (const k of Object.keys(props)) {
     if (/cod|num|id/i.test(k)) {
       const v = parseInt(props[k], 10);
       if (v >= 1 && v <= 20 && String(props[k]).replace(/^0+/,'').length <= 2) return v;
     }
   }
-  // 2) un campo de nombre que coincida con alguna localidad
   for (const k of Object.keys(props)) {
     const val = norm(props[k]);
     if (!val || val.length < 4) continue;
-    for (const [cod, nom] of Object.entries(NOMBRES)) {
+    for (const [cod, nom] of Object.entries(D.localidades)) {
       const n = norm(nom), nSin = n.replace(/^(LA|LOS) /,'');
       if (val === n || val === nSin || val.endsWith(' ' + nSin) || (val.length > 6 && n.startsWith(val))) return +cod;
     }
@@ -187,65 +190,97 @@ function codigoDe(props){
 
 // ---------- Datos de la vista actual ----------
 function V(){ return D.vistas[vista]; }
-function totalesLoc(cod){
-  const l = V().localidades[cod]; if (!l) return null;
+const _upz = {};
+function agregadoUPZ(){ // votos por UPZ = suma de sus puestos ubicados
+  if (_upz[vista]) return _upz[vista];
+  const out = {}, par = V().partidos;
+  D.puestos.forEach((P, i) => {
+    const f = V().puestos[i]; if (!P.u || !f) return;
+    const a = out[P.u] || (out[P.u] = {partidos: {}, blanco: 0, puestos: []});
+    f.p.forEach((v, k) => { if (v) a.partidos[par[k][0]] = (a.partidos[par[k][0]] || 0) + v; });
+    a.blanco += f.b; a.puestos.push(i);
+  });
+  return _upz[vista] = out;
+}
+function totales(key, niv = nivel){
+  const l = niv === 'loc' ? V().localidades[key] : agregadoUPZ()[key];
+  if (!l) return null;
   const partidos = Object.entries(l.partidos).sort((a,b)=>b[1]-a[1]);
   const validos = partidos.reduce((s,[,v])=>s+v,0) + l.blanco;
-  return {l, partidos, validos};
+  return validos ? {l, partidos, validos} : null;
 }
-function valorMapa(cod){
-  const t = totalesLoc(cod); if (!t || !t.validos) return null;
+function nombreArea(key, niv = nivel){ return niv === 'loc' ? D.localidades[key] : (D.upz[key] || {}).n || key; }
+function claveDe(f){ return nivel === 'loc' ? f.properties.__cod : f.properties.codigo; }
+function clavesActivas(){ return nivel === 'loc' ? Object.keys(V().localidades) : Object.keys(agregadoUPZ()); }
+function valorMapa(key){
+  const t = totales(key); if (!t) return null;
   if (modo === 'ganador') return {color: colorPartido(t.partidos[0][0]), share: t.partidos[0][1]/t.validos, partido: t.partidos[0][0]};
-  const v = t.l.partidos[modo] || 0;
-  return {share: v / t.validos, votos: v};
+  return {share: (t.l.partidos[modo] || 0) / t.validos};
 }
-function rangoPartido(){
-  let max = 0;
-  for (const c of Object.keys(V().localidades)) { const x = valorMapa(c); if (x && x.share > max) max = x.share; }
-  return max || 1;
+const _rango = {};
+function rangoPartido(){ // en UPZ se usa el percentil 95 para que una UPZ con pocos votos no aplane la escala
+  const k = vista + nivel + modo; if (_rango[k]) return _rango[k];
+  const vals = clavesActivas().map(valorMapa).filter(Boolean).map(x => x.share).sort((a,b)=>a-b);
+  return _rango[k] = (nivel === 'loc' ? vals[vals.length-1] : vals[Math.floor(vals.length*.95)]) || 1;
 }
 
-// ---------- Dibujar ----------
+// ---------- Dibujar áreas ----------
 function estilo(f){
-  const cod = f.properties.__cod, x = cod ? valorMapa(cod) : null;
-  let fill = '#cfcfcf', op = .85;
+  const key = claveDe(f), x = key ? valorMapa(key) : null;
+  let fill = '#bdbdbd', op = .35;
   if (x) {
-    if (modo === 'ganador') { fill = x.color; op = .45 + Math.min(.5, (x.share - .2) * 1.6); }
-    else fill = mezclar(colorPartido(modo), Math.max(.06, x.share / rangoPartido()));
+    if (modo === 'ganador') { fill = x.color; op = .4 + Math.min(.5, (x.share - .2) * 1.6); }
+    else { fill = mezclar(colorPartido(modo), Math.max(.06, Math.min(1, x.share / rangoPartido()))); op = .85; }
   }
-  const sel = seleccion && +seleccion === cod;
-  return {fillColor: fill, fillOpacity: op, color: sel ? '#111' : '#ffffff', weight: sel ? 2.5 : 1.2};
+  const sel = seleccion && seleccion.nivel === nivel && String(seleccion.key) === String(key);
+  return {fillColor: fill, fillOpacity: op, color: sel ? '#111' : (oscuro ? '#1c2027' : '#ffffff'), weight: sel ? 2.5 : (nivel === 'upz' ? .8 : 1.2)};
 }
-function tooltip(cod){
-  const nom = D.localidades[cod], t = totalesLoc(cod);
-  if (!t) return nom;
-  if (modo === 'ganador') return `<b>${nom}</b><br>${nombreCorto(t.partidos[0][0])} · ${pct(t.partidos[0][1]/t.validos)}`;
+function tooltip(key){
+  const nom = nombreArea(key), t = totales(key);
+  const extra = nivel === 'upz' && D.upz[key] && D.upz[key].z ? `<br><span style="opacity:.7">${D.localidades[D.upz[key].z]}</span>` : '';
+  if (!t) return `<b>${nom}</b>${extra}<br>Sin puestos de votación ubicados`;
+  if (modo === 'ganador') return `<b>${nom}</b>${extra}<br>${nombreCorto(t.partidos[0][0])} · ${pct(t.partidos[0][1]/t.validos)}`;
   const v = t.l.partidos[modo] || 0;
-  return `<b>${nom}</b><br>${nombreCorto(modo)}: ${fmt(v)} votos · ${pct(v/t.validos)}`;
+  return `<b>${nom}</b>${extra}<br>${nombreCorto(modo)}: ${fmt(v)} votos · ${pct(v/t.validos)}`;
+}
+function crearCapa(geo, niv){
+  return L.geoJSON(geo, {
+    style: estilo,
+    onEachFeature: (f, ly) => {
+      const key = niv === 'loc' ? f.properties.__cod : f.properties.codigo; if (!key) return;
+      ly.bindTooltip(() => tooltip(key), {sticky:true, className:'tt'});
+      ly.on('click', () => { seleccion = {nivel: niv, key}; redibujar(); if (window.innerWidth < 860) panel.scrollIntoView({behavior:'smooth'}); });
+      ly.on('mouseover', () => ly.setStyle({weight:2.5, color:'#111'}));
+      ly.on('mouseout', () => capas[niv].resetStyle(ly));
+    }
+  });
 }
 function redibujar(){
-  if (capa) {
-    capa.setStyle(estilo);
-    capa.eachLayer(ly => { const c = ly.feature.properties.__cod; if (c) ly.setTooltipContent(tooltip(c)); });
+  for (const n of ['loc','upz']) if (capas[n]) {
+    if (n === nivel) { if (!map.hasLayer(capas[n])) capas[n].addTo(map); capas[n].setStyle(estilo); capas[n].eachLayer(l => l.closeTooltip()); capas[n].bringToBack(); }
+    else if (map.hasLayer(capas[n])) capas[n].remove();
   }
   dibujarPuestos();
   dibujarLeyenda();
-  seleccion ? panelLocalidad(seleccion) : panelCiudad();
+  if (!seleccion) panelCiudad();
+  else if (seleccion.nivel === 'loc') panelLocalidad(seleccion.key);
+  else panelUPZ(seleccion.key);
 }
 function dibujarLeyenda(){
   if (leyenda) leyenda.remove();
   leyenda = L.control({position:'bottomleft'});
   leyenda.onAdd = () => {
     const div = L.DomUtil.create('div','legend');
+    const titulo = nivel === 'loc' ? 'localidad' : 'UPZ';
     if (modo === 'ganador') {
-      const gan = new Set(Object.keys(V().localidades).map(c => (valorMapa(c)||{}).partido).filter(Boolean));
-      div.innerHTML = '<b>Partido más votado</b>' + [...gan].map(p =>
+      const gan = [...new Set(clavesActivas().map(c => (valorMapa(c)||{}).partido).filter(Boolean))];
+      div.innerHTML = `<b>Partido más votado por ${titulo}</b>` + gan.map(p =>
         `<div class="row"><span class="dot" style="background:${colorPartido(p)}"></span>${nombreCorto(p)}</div>`).join('')
         + '<div class="ends" style="margin-top:4px"><span>Color más intenso = ventaja mayor</span></div>';
     } else {
       const c = colorPartido(modo);
-      div.innerHTML = `<b>${nombreCorto(modo)}</b><div class="ramp" style="background:linear-gradient(90deg,${mezclar(c,.06)},${c})"></div>
-        <div class="ends"><span>0%</span><span>${pct(rangoPartido())}</span></div><div class="ends"><span>% de los votos válidos</span></div>`;
+      div.innerHTML = `<b>${nombreCorto(modo)} por ${titulo}</b><div class="ramp" style="background:linear-gradient(90deg,${mezclar(c,.06)},${c})"></div>
+        <div class="ends"><span>0%</span><span>${nivel === 'upz' ? '≥ ' : ''}${pct(rangoPartido())}</span></div><div class="ends"><span>% de los votos válidos</span></div>`;
     }
     if (chk.checked && D.puestos) div.innerHTML += `<div class="ends" style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px">
       <span>● Puestos: tamaño = votos${modo === 'ganador' ? '' : ', escala hasta ' + pct(rangoPuestos())}</span></div>`;
@@ -271,7 +306,7 @@ function estiloPuesto(i){
     const k = V().partidos.findIndex(([p]) => p === modo), share = k < 0 ? 0 : x.f.p[k] / x.validos;
     color = mezclar(colorPartido(modo), Math.max(.08, Math.min(1, share / Math.max(.01, rangoPuestos()))));
   }
-  return {radius: Math.max(2.5, Math.sqrt(x.validos) / 9), fillColor: color, fillOpacity: .9, color: '#fff', weight: 1};
+  return {radius: Math.max(2.5, Math.sqrt(x.validos) / 9), fillColor: color, fillOpacity: .9, color: oscuro ? '#1c2027' : '#fff', weight: 1};
 }
 let _rp = {};
 function rangoPuestos(){ // percentil 95 del % del partido en los puestos, para que un puesto atípico no aplane la escala
@@ -283,7 +318,8 @@ function rangoPuestos(){ // percentil 95 del % del partido en los puestos, para 
 function popupPuesto(i){
   const P = D.puestos[i], x = datoPuesto(i); if (!x) return P.n;
   const top = x.f.p.map((v,k)=>[V().partidos[k][0], v]).sort((a,b)=>b[1]-a[1]).slice(0,5);
-  return `<div class="pop"><b>${P.n}</b><div class="s">${D.localidades[P.z] || ({90:'Puesto Censo',98:'Centro de reclusión'})[P.z] || ''}${P.d ? ' · ' + P.d : ''}</div>
+  const lugar = [P.u && D.upz[P.u] ? 'UPZ ' + D.upz[P.u].n : '', D.localidades[P.z] || ({90:'Puesto Censo',98:'Centro de reclusión'})[P.z] || ''].filter(Boolean).join(' · ');
+  return `<div class="pop"><b>${P.n}</b><div class="s">${lugar}${P.d ? '<br>' + P.d : ''}</div>
     <table>${top.map(([p,v]) => `<tr><td><span class="dot" style="background:${colorPartido(p)}"></span>${nombreCorto(p)}</td><td class="n">${fmt(v)} · ${pct(v/x.validos)}</td></tr>`).join('')}
     <tr><td>Voto en blanco</td><td class="n">${fmt(x.f.b)} · ${pct(x.f.b/x.validos)}</td></tr>
     <tr><td><b>Votos válidos</b></td><td class="n"><b>${fmt(x.validos)}</b></td></tr></table>
@@ -311,6 +347,7 @@ function tablaCand(c){
   return '<table>' + c.map(([nom,par,v],i) =>
     `<tr><td>${i+1}. ${nom}<small>${nombreCorto(par)}</small></td><td class="n">${fmt(v)}</td></tr>`).join('') + '</table>';
 }
+function volver(){ const b = document.getElementById('volver'); if (b) b.onclick = () => { seleccion = null; redibujar(); }; }
 function panelCiudad(){
   const v = V();
   const partidos = v.partidos, sumP = partidos.reduce((s,[,x])=>s+x,0), validos = sumP + v.blanco;
@@ -327,18 +364,18 @@ function panelCiudad(){
     <h3>Candidatos más votados en Bogotá</h3>${tablaCand(v.candidatos)}
     <p class="note">Los porcentajes son sobre votos válidos (partidos + voto en blanco).
     Los votos depositados solo por el partido, sin marcar un candidato, cuentan para el partido pero no aparecen en la lista de candidatos.
-    ${v.puestos_cobertura ? `Los puntos del mapa son ${fmt(D.puestos.length)} puestos con ubicación conocida y suman el ${pct(v.puestos_cobertura[0]/v.puestos_cobertura[1])} de los votos válidos de Bogotá; los demás puestos de 2022 no se pudieron ubicar, pero sus votos sí están en los totales.` : ''}
+    ${v.puestos_cobertura ? `Los puntos del mapa son ${fmt(D.puestos.length)} puestos con ubicación conocida y suman el ${pct(v.puestos_cobertura[0]/v.puestos_cobertura[1])} de los votos válidos de Bogotá; los demás puestos de 2022 no se pudieron ubicar, pero sus votos sí están en los totales de la ciudad y de cada localidad.` : ''}
     Hay votos sin localidad en el mapa, que sí se suman al total de la ciudad: ${fm}.</p>
-    <p class="note">Fuente: Registraduría Nacional del Estado Civil, resultados de escrutinio Congreso 2022. Límites de localidades: IDECA, Datos Abiertos Bogotá.</p>`;
+    <p class="note">Los resultados por UPZ suman solo los puestos ubicados dentro de cada UPZ.</p>
+    <p class="note">Fuente: Registraduría Nacional del Estado Civil, resultados de escrutinio Congreso 2022. Límites: capa de UPZ de Bogotá; las localidades se construyeron uniendo sus UPZ.</p>`;
 }
 function panelLocalidad(cod){
-  const t = totalesLoc(cod), nom = D.localidades[cod];
+  const t = totales(cod, 'loc'), nom = D.localidades[cod];
   if (!t) { panelCiudad(); return; }
-  const l = t.l, ciudad = V();
-  const gan = t.partidos[0];
+  const l = t.l, gan = t.partidos[0];
   panel.innerHTML = `
     <button class="back" id="volver">← Toda Bogotá</button>
-    <h2>${nom}</h2><div class="sub">Localidad ${cod} · ${ciudad.titulo}</div>
+    <h2>${nom}</h2><div class="sub">Localidad ${cod} · ${V().titulo}</div>
     <div class="kpis">
       <div class="kpi"><b>${fmt(t.validos)}</b><span>Votos válidos</span></div>
       <div class="kpi"><b>${pct(gan[1]/t.validos)}</b><span>${nombreCorto(gan[0])}</span></div>
@@ -348,7 +385,27 @@ function panelLocalidad(cod){
     <h3>Partidos</h3>${barras(t.partidos, t.validos, 12)}
     <h3>Candidatos más votados en ${nom}</h3>${tablaCand(l.candidatos)}
     <p class="note">Nulos: ${fmt(l.nulos)} · No marcados: ${fmt(l.no_marcados)}</p>`;
-  document.getElementById('volver').onclick = () => { seleccion = null; redibujar(); };
+  volver();
+}
+function panelUPZ(key){
+  const info = D.upz[key] || {}, nom = info.n || key, t = totales(key, 'upz');
+  const cab = `<button class="back" id="volver">← Toda Bogotá</button>
+    <h2>${nom}</h2><div class="sub">${key.replace('UPZ','UPZ ')}${info.z ? ' · ' + D.localidades[info.z] : ''} · ${V().titulo}</div>`;
+  if (!t) { panel.innerHTML = cab + '<p class="note">No hay puestos de votación ubicados en esta UPZ.</p>'; volver(); return; }
+  const l = t.l, gan = t.partidos[0];
+  const filas = l.puestos.map(i => [i, datoPuesto(i)]).filter(([,x]) => x).sort((a,b) => b[1].validos - a[1].validos);
+  panel.innerHTML = cab + `
+    <div class="kpis">
+      <div class="kpi"><b>${fmt(t.validos)}</b><span>Votos válidos</span></div>
+      <div class="kpi"><b>${pct(gan[1]/t.validos)}</b><span>${nombreCorto(gan[0])}</span></div>
+      <div class="kpi"><b>${fmt(l.blanco)}</b><span>En blanco · ${pct(l.blanco/t.validos)}</span></div>
+      <div class="kpi"><b>${fmt(filas.length)}</b><span>Puestos ubicados</span></div>
+    </div>
+    <h3>Partidos</h3>${barras(t.partidos, t.validos, 12)}
+    <h3>Puestos de votación</h3>
+    <table>${filas.map(([i,x]) => `<tr><td>${D.puestos[i].n}<small><span class="dot" style="background:${colorPartido(x.ganador)}"></span>${nombreCorto(x.ganador)} · ${pct(x.gVotos/x.validos)}</small></td><td class="n">${fmt(x.validos)}</td></tr>`).join('')}</table>
+    <p class="note">Suma de los puestos de 2022 ubicados dentro de la UPZ. Los candidatos solo se muestran por localidad.</p>`;
+  volver();
 }
 
 // ---------- Controles ----------
@@ -360,48 +417,41 @@ function llenarModos(){
   sel.value = modo;
 }
 document.getElementById('selModo').onchange = e => { modo = e.target.value; redibujar(); };
-document.querySelectorAll('#segVista button').forEach(b => b.onclick = () => {
-  vista = b.dataset.v;
-  document.querySelectorAll('#segVista button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  llenarModos(); redibujar();
-});
+function segmento(id, fn){
+  document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    fn(b.dataset.v);
+  });
+}
+segmento('segVista', v => { vista = v; llenarModos(); redibujar(); });
+segmento('segNivel', v => { nivel = v; redibujar(); });
 
 // ---------- Arranque ----------
+async function cargarGeo(url){
+  const r = await fetch(url); if (!r.ok) throw new Error(url);
+  const g = await r.json();
+  const c = JSON.stringify(g.features[0].geometry.coordinates).match(/-?\d+\.?\d*/);
+  if (c && Math.abs(+c[0]) > 180) throw new Error('proyectado');
+  return g;
+}
 (async () => {
   try { D = await (await fetch('datos.json')).json(); }
   catch (e) { aviso('No se pudo leer <code>datos.json</code>. Si abriste el archivo con doble clic, súbelo a GitHub Pages o ábrelo con un servidor local.'); return; }
   llenarModos(); panelCiudad(); dibujarPuestos(); dibujarLeyenda();
-  try {
-    const r = await fetch('localidades.geojson');
-    if (!r.ok) throw new Error('falta');
-    geo = await r.json();
-  } catch (e) {
-    if (D.puestos) map.fitBounds(L.latLngBounds(D.puestos.filter(p => p.z !== 20).map(p => [p.la, p.lo])), {padding:[10,10]});
-    aviso('Falta el mapa de localidades. Descarga el GeoJSON de <b>Localidad. Bogotá D.C.</b> (IDECA) desde Datos Abiertos Bogotá, cámbiale el nombre a <code>localidades.geojson</code> y súbelo junto a <code>index.html</code>.');
-    return;
+  const [gl, gu] = await Promise.allSettled([cargarGeo('localidades.geojson'), cargarGeo('upz.geojson')]);
+  if (gl.status === 'fulfilled') {
+    for (const f of gl.value.features) f.properties.__cod = codigoDe(f.properties);
+    capas.loc = crearCapa(gl.value, 'loc');
   }
-  let sinCodigo = 0, proyectado = false;
-  for (const f of geo.features) {
-    f.properties.__cod = codigoDe(f.properties);
-    if (!f.properties.__cod) sinCodigo++;
-    const c = JSON.stringify(f.geometry.coordinates).match(/-?\d+\.?\d*/);
-    if (c && Math.abs(+c[0]) > 180) proyectado = true;
+  if (gu.status === 'fulfilled') capas.upz = crearCapa(gu.value, 'upz');
+  else document.querySelector('#segNivel [data-v=upz]').disabled = true;
+  if (!capas.loc && !capas.upz) {
+    aviso('Faltan los archivos <code>localidades.geojson</code> y <code>upz.geojson</code>. Súbelos junto a <code>index.html</code>.');
   }
-  if (proyectado) { aviso('El GeoJSON viene en coordenadas planas. Descarga la versión en coordenadas geográficas (WGS84 / EPSG:4326).'); return; }
-  if (sinCodigo) console.warn(sinCodigo, 'polígonos sin localidad reconocida', geo.features.filter(f=>!f.properties.__cod).map(f=>f.properties));
-  capa = L.geoJSON(geo, {
-    style: estilo,
-    onEachFeature: (f, ly) => {
-      const cod = f.properties.__cod; if (!cod) return;
-      ly.bindTooltip(tooltip(cod), {sticky:true, className:'tt'});
-      ly.on('click', () => { seleccion = cod; redibujar(); if (window.innerWidth < 860) panel.scrollIntoView({behavior:'smooth'}); });
-      ly.on('mouseover', () => ly.setStyle({weight:2.5, color:'#111'}));
-      ly.on('mouseout', () => capa.resetStyle(ly));
-    }
-  }).addTo(map);
+  if (!capas.loc && capas.upz) { nivel = 'upz'; document.querySelectorAll('#segNivel button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === 'upz')); }
+  redibujar();
   // Encuadrar la zona urbana (Sumapaz es enorme y deja la ciudad diminuta)
-  const urb = L.featureGroup(capa.getLayers().filter(ly => ly.feature.properties.__cod && ly.feature.properties.__cod !== 20));
-  map.fitBounds((urb.getLayers().length ? urb : capa).getBounds(), {padding:[10,10]});
+  map.fitBounds(L.latLngBounds(D.puestos.filter(p => p.z !== 20).map(p => [p.la, p.lo])), {padding:[10,10]});
 })();
 </script>
 </body>
