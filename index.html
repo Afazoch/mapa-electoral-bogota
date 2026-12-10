@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa Electoral Bogotá 2022</title>
+<meta name="description" content="Resultados de las elecciones al Congreso 2022 en Bogotá D.C., por localidad.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d2430; --muted:#5e6673; --line:#e2e0d8;
+  --accent:#1f3864; --chip:#eef1f6; --shadow:0 1px 3px rgba(0,0,0,.08);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171c; --panel:#1c2027; --ink:#e7e9ee; --muted:#9aa2ae; --line:#2d323b;
+    --accent:#8fb0ea; --chip:#262b34; --shadow:0 1px 3px rgba(0,0,0,.4);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font-family:"Source Sans 3",Arial,sans-serif;font-size:15px;line-height:1.4}
+header{padding:14px 20px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--muted);font-size:14px;margin-top:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--ink);padding:7px 14px;font:inherit;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .seg button[aria-pressed="true"]{color:#10141a}}
+select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);max-width:100%}
+label.lbl{color:var(--muted);font-size:13px;margin-right:6px}
+label.chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px}
+label.chk input{width:16px;height:16px;accent-color:var(--accent)}
+.pop b{font-size:14px}
+.pop .s{color:#666;font-size:12px;margin:1px 0 6px}
+.pop table{font-size:12.5px;min-width:220px}
+.pop td{padding:2px 0;border-bottom:1px solid #eee}
+.pop .ap{color:#9a6700;font-size:11.5px;margin-top:6px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100% - 118px);min-height:520px}
+#map{height:100%;background:var(--bg)}
+aside{border-left:1px solid var(--line);background:var(--panel);overflow-y:auto;padding:16px 18px 30px}
+aside h2{font-size:19px;margin:0 0 2px}
+aside h3{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:20px 0 8px;font-weight:600}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kpi{background:var(--chip);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.kpi span{font-size:12px;color:var(--muted)}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;margin:7px 0;font-size:13.5px}
+.bar .n{font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+.bar .track{grid-column:1/-1;height:7px;background:var(--chip);border-radius:4px;overflow:hidden}
+.bar .fill{height:100%;border-radius:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td{padding:5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
+td small{color:var(--muted);display:block;font-size:12px}
+.note{font-size:12.5px;color:var(--muted);margin-top:18px}
+.back{border:0;background:none;color:var(--accent);font:inherit;padding:0;cursor:pointer;margin-bottom:8px}
+.legend{background:var(--panel);color:var(--ink);padding:8px 10px;border-radius:8px;box-shadow:var(--shadow);font-size:12.5px;max-width:240px}
+.legend .row{display:flex;align-items:center;margin:2px 0}
+.legend .ramp{height:10px;border-radius:3px;margin:4px 0 2px}
+.legend .ends{display:flex;justify-content:space-between;color:var(--muted)}
+.leaflet-tooltip.tt{font-family:inherit;font-size:13px;border-radius:6px}
+#aviso{position:absolute;top:12px;left:56px;right:12px;display:none;justify-content:center;z-index:1000;pointer-events:none}
+#aviso div{pointer-events:auto}
+#aviso div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px;max-width:460px;box-shadow:var(--shadow)}
+#aviso code{background:var(--chip);padding:1px 5px;border-radius:4px}
+.mapwrap{position:relative;height:100%}
+.leaflet-container{font-family:inherit}
+@media (max-width:860px){
+  header{padding:12px 16px 10px}
+  .controls>div{width:100%}
+  #selModo{width:100%}
+  main{display:block;height:auto}
+  .mapwrap{height:62vh}
+  aside{border-left:0;border-top:1px solid var(--line);padding:16px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Mapa electoral de Bogotá · Congreso 2022</h1>
+  <div class="sub">Votos por localidad, elecciones del 13 de marzo de 2022. Haz clic en una localidad o en un puesto de votación para ver el detalle.</div>
+  <div class="controls">
+    <div class="seg" id="segVista" role="group" aria-label="Corporación">
+      <button data-v="senado" aria-pressed="true">Senado</button>
+      <button data-v="camara" aria-pressed="false">Cámara</button>
+    </div>
+    <div>
+      <label class="lbl" for="selModo">Colorear por</label>
+      <select id="selModo"></select>
+    </div>
+    <label class="chk"><input type="checkbox" id="chkPuestos" checked> Puestos de votación</label>
+  </div>
+</header>
+<main>
+  <div class="mapwrap">
+    <div id="map"></div>
+    <div id="aviso"><div id="avisoTxt"></div></div>
+  </div>
+  <aside id="panel"></aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ---------- Colores de partido (color institucional aproximado; el resto usa una paleta neutra) ----------
+const COLORES = [
+  [/PACTO HIST/, '#7b2d8e'],
+  [/ALIANZA VERDE Y CENTRO ESPERANZA/, '#2e9d4a'],
+  [/ALIANZA VERDE/, '#3fae54'],
+  [/CENTRO ESPERANZA/, '#c79a1e'],
+  [/CENTRO DEMOCR/, '#1f5fa8'],
+  [/NUEVO LIBERALISMO/, '#d2452f'],
+  [/LIBERAL/, '#c4161c'],
+  [/CONSERVADOR.*\bU\b|CONSERVADOR.*"U"/, '#2b4c7e'],
+  [/CONSERVADOR/, '#163a73'],
+  [/CAMBIO RADICAL/, '#e2652b'],
+  [/MIRA/, '#2aa7c9'],
+  [/PARTIDO DE LA U|DE LA UNIÓN/, '#e5a91a'],
+  [/FUERZA CIUDADANA/, '#c2185b'],
+  [/SALVACIÓN NACIONAL/, '#5a6b2e'],
+  [/COMUNES/, '#b71c3c'],
+];
+const NEUTROS = ['#8d6e63','#607d8b','#9e7cc1','#4db6ac','#a1887f','#90a4ae','#ba68c8','#7986cb'];
+const colorCache = {};
+function colorPartido(p){
+  if (colorCache[p]) return colorCache[p];
+  for (const [re,c] of COLORES) if (re.test(p)) return colorCache[p] = c;
+  const i = Object.keys(colorCache).length % NEUTROS.length;
+  return colorCache[p] = NEUTROS[i];
+}
+const fmt = n => n.toLocaleString('es-CO');
+const pct = x => (x*100).toLocaleString('es-CO',{minimumFractionDigits:1,maximumFractionDigits:1}) + '%';
+function nombreCorto(p){
+  if (/PARTIDO DE LA U"/.test(p) && !/COALICI/.test(p)) return 'Partido de la U';
+  return p.replace(/^PARTIDO /,'').replace(/^COALICIÓN /,'Coal. ').replace(/^MOVIMIENTO /,'Mov. ')
+          .toLowerCase().replace(/(^|[\s\-("])([a-záéíóúñ])/g,(m,a,b)=>a+b.toUpperCase())
+          .replace(/\bY\b/g,'y').replace(/\bDe\b/g,'de').replace(/\bLa\b/g,'la').replace(/\bDel\b/g,'del');
+}
+function mezclar(hex, t){ // t=0 blanco, t=1 color
+  const c = parseInt(hex.slice(1),16), r=c>>16, g=(c>>8)&255, b=c&255;
+  const m = v => Math.round(255 + (v-255)*t);
+  return `rgb(${m(r)},${m(g)},${m(b)})`;
+}
+const norm = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+
+// ---------- Estado ----------
+let D, geo, capa, leyenda, vista = 'senado', modo = 'ganador', seleccion = null;
+const panel = document.getElementById('panel');
+const map = L.map('map', {zoomControl:true, attributionControl:true});
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png', {
+  maxZoom: 18, subdomains:'abcd',
+  attribution: '&copy; OpenStreetMap &copy; CARTO · Límites: IDECA · Votos: Registraduría'
+}).addTo(map);
+map.setView([4.63,-74.1], 11);
+
+function aviso(html){
+  document.getElementById('avisoTxt').innerHTML = html;
+  document.getElementById('aviso').style.display = 'flex';
+}
+
+// ---------- Unir el GeoJSON con el código de localidad (1–20) ----------
+function codigoDe(props){
+  const NOMBRES = D.localidades;
+  // 1) un campo de código con valor 1..20
+  for (const k of Object.keys(props)) {
+    if (/cod|num|id/i.test(k)) {
+      const v = parseInt(props[k], 10);
+      if (v >= 1 && v <= 20 && String(props[k]).replace(/^0+/,'').length <= 2) return v;
+    }
+  }
+  // 2) un campo de nombre que coincida con alguna localidad
+  for (const k of Object.keys(props)) {
+    const val = norm(props[k]);
+    if (!val || val.length < 4) continue;
+    for (const [cod, nom] of Object.entries(NOMBRES)) {
+      const n = norm(nom), nSin = n.replace(/^(LA|LOS) /,'');
+      if (val === n || val === nSin || val.endsWith(' ' + nSin) || (val.length > 6 && n.startsWith(val))) return +cod;
+    }
+  }
+  return null;
+}
+
+// ---------- Datos de la vista actual ----------
+function V(){ return D.vistas[vista]; }
+function totalesLoc(cod){
+  const l = V().localidades[cod]; if (!l) return null;
+  const partidos = Object.entries(l.partidos).sort((a,b)=>b[1]-a[1]);
+  const validos = partidos.reduce((s,[,v])=>s+v,0) + l.blanco;
+  return {l, partidos, validos};
+}
+function valorMapa(cod){
+  const t = totalesLoc(cod); if (!t || !t.validos) return null;
+  if (modo === 'ganador') return {color: colorPartido(t.partidos[0][0]), share: t.partidos[0][1]/t.validos, partido: t.partidos[0][0]};
+  const v = t.l.partidos[modo] || 0;
+  return {share: v / t.validos, votos: v};
+}
+function rangoPartido(){
+  let max = 0;
+  for (const c of Object.keys(V().localidades)) { const x = valorMapa(c); if (x && x.share > max) max = x.share; }
+  return max || 1;
+}
+
+// ---------- Dibujar ----------
+function estilo(f){
+  const cod = f.properties.__cod, x = cod ? valorMapa(cod) : null;
+  let fill = '#cfcfcf', op = .85;
+  if (x) {
+    if (modo === 'ganador') { fill = x.color; op = .45 + Math.min(.5, (x.share - .2) * 1.6); }
+    else fill = mezclar(colorPartido(modo), Math.max(.06, x.share / rangoPartido()));
+  }
+  const sel = seleccion && +seleccion === cod;
+  return {fillColor: fill, fillOpacity: op, color: sel ? '#111' : '#ffffff', weight: sel ? 2.5 : 1.2};
+}
+function tooltip(cod){
+  const nom = D.localidades[cod], t = totalesLoc(cod);
+  if (!t) return nom;
+  if (modo === 'ganador') return `<b>${nom}</b><br>${nombreCorto(t.partidos[0][0])} · ${pct(t.partidos[0][1]/t.validos)}`;
+  const v = t.l.partidos[modo] || 0;
+  return `<b>${nom}</b><br>${nombreCorto(modo)}: ${fmt(v)} votos · ${pct(v/t.validos)}`;
+}
+function redibujar(){
+  if (capa) {
+    capa.setStyle(estilo);
+    capa.eachLayer(ly => { const c = ly.feature.properties.__cod; if (c) ly.setTooltipContent(tooltip(c)); });
+  }
+  dibujarPuestos();
+  dibujarLeyenda();
+  seleccion ? panelLocalidad(seleccion) : panelCiudad();
+}
+function dibujarLeyenda(){
+  if (leyenda) leyenda.remove();
+  leyenda = L.control({position:'bottomleft'});
+  leyenda.onAdd = () => {
+    const div = L.DomUtil.create('div','legend');
+    if (modo === 'ganador') {
+      const gan = new Set(Object.keys(V().localidades).map(c => (valorMapa(c)||{}).partido).filter(Boolean));
+      div.innerHTML = '<b>Partido más votado</b>' + [...gan].map(p =>
+        `<div class="row"><span class="dot" style="background:${colorPartido(p)}"></span>${nombreCorto(p)}</div>`).join('')
+        + '<div class="ends" style="margin-top:4px"><span>Color más intenso = ventaja mayor</span></div>';
+    } else {
+      const c = colorPartido(modo);
+      div.innerHTML = `<b>${nombreCorto(modo)}</b><div class="ramp" style="background:linear-gradient(90deg,${mezclar(c,.06)},${c})"></div>
+        <div class="ends"><span>0%</span><span>${pct(rangoPartido())}</span></div><div class="ends"><span>% de los votos válidos</span></div>`;
+    }
+    if (chk.checked && D.puestos) div.innerHTML += `<div class="ends" style="margin-top:6px;border-top:1px solid var(--line);padding-top:5px">
+      <span>● Puestos: tamaño = votos${modo === 'ganador' ? '' : ', escala hasta ' + pct(rangoPuestos())}</span></div>`;
+    return div;
+  };
+  leyenda.addTo(map);
+}
+
+// ---------- Puestos de votación ----------
+let capaPuestos = null;
+const chk = document.getElementById('chkPuestos');
+function datoPuesto(i){
+  const f = V().puestos && V().puestos[i]; if (!f) return null;
+  const validos = f.p.reduce((s,x)=>s+x,0) + f.b; if (!validos) return null;
+  let g = 0; f.p.forEach((x,k)=>{ if (x > f.p[g]) g = k; });
+  return {f, validos, ganador: V().partidos[g][0], gVotos: f.p[g]};
+}
+function estiloPuesto(i){
+  const x = datoPuesto(i); if (!x) return null;
+  let color;
+  if (modo === 'ganador') color = colorPartido(x.ganador);
+  else {
+    const k = V().partidos.findIndex(([p]) => p === modo), share = k < 0 ? 0 : x.f.p[k] / x.validos;
+    color = mezclar(colorPartido(modo), Math.max(.08, Math.min(1, share / Math.max(.01, rangoPuestos()))));
+  }
+  return {radius: Math.max(2.5, Math.sqrt(x.validos) / 9), fillColor: color, fillOpacity: .9, color: '#fff', weight: 1};
+}
+let _rp = {};
+function rangoPuestos(){ // percentil 95 del % del partido en los puestos, para que un puesto atípico no aplane la escala
+  const key = vista + '|' + modo; if (_rp[key]) return _rp[key];
+  const k = V().partidos.findIndex(([p]) => p === modo);
+  const vals = D.puestos.map((_,i) => datoPuesto(i)).filter(Boolean).map(x => x.f.p[k] / x.validos).sort((a,b)=>a-b);
+  return _rp[key] = vals[Math.floor(vals.length * .95)] || 1;
+}
+function popupPuesto(i){
+  const P = D.puestos[i], x = datoPuesto(i); if (!x) return P.n;
+  const top = x.f.p.map((v,k)=>[V().partidos[k][0], v]).sort((a,b)=>b[1]-a[1]).slice(0,5);
+  return `<div class="pop"><b>${P.n}</b><div class="s">${D.localidades[P.z] || ({90:'Puesto Censo',98:'Centro de reclusión'})[P.z] || ''}${P.d ? ' · ' + P.d : ''}</div>
+    <table>${top.map(([p,v]) => `<tr><td><span class="dot" style="background:${colorPartido(p)}"></span>${nombreCorto(p)}</td><td class="n">${fmt(v)} · ${pct(v/x.validos)}</td></tr>`).join('')}
+    <tr><td>Voto en blanco</td><td class="n">${fmt(x.f.b)} · ${pct(x.f.b/x.validos)}</td></tr>
+    <tr><td><b>Votos válidos</b></td><td class="n"><b>${fmt(x.validos)}</b></td></tr></table>
+    ${P.ap ? `<div class="ap">Ubicación aproximada: unido por nombre con «${P.s}»</div>` : ''}</div>`;
+}
+function dibujarPuestos(){
+  if (capaPuestos) { capaPuestos.remove(); capaPuestos = null; }
+  if (!chk.checked || !D.puestos) return;
+  const orden = D.puestos.map((_,i)=>i).sort((a,b) => ((datoPuesto(b)||{}).validos||0) - ((datoPuesto(a)||{}).validos||0));
+  capaPuestos = L.layerGroup(orden.map(i => {
+    const st = estiloPuesto(i); if (!st) return null;
+    return L.circleMarker([D.puestos[i].la, D.puestos[i].lo], st).bindPopup(() => popupPuesto(i), {maxWidth: 300});
+  }).filter(Boolean)).addTo(map);
+}
+chk.onchange = () => { dibujarPuestos(); dibujarLeyenda(); };
+
+// ---------- Panel lateral ----------
+function barras(lista, total, n){
+  return lista.slice(0, n).map(([p,v]) => `
+    <div class="bar"><span><span class="dot" style="background:${colorPartido(p)}"></span>${nombreCorto(p)}</span>
+    <span class="n">${fmt(v)} · ${pct(v/total)}</span>
+    <div class="track"><div class="fill" style="width:${(v/lista[0][1]*100).toFixed(1)}%;background:${colorPartido(p)}"></div></div></div>`).join('');
+}
+function tablaCand(c){
+  return '<table>' + c.map(([nom,par,v],i) =>
+    `<tr><td>${i+1}. ${nom}<small>${nombreCorto(par)}</small></td><td class="n">${fmt(v)}</td></tr>`).join('') + '</table>';
+}
+function panelCiudad(){
+  const v = V();
+  const partidos = v.partidos, sumP = partidos.reduce((s,[,x])=>s+x,0), validos = sumP + v.blanco;
+  const fm = Object.entries(v.fuera_mapa).map(([k,o]) => `${k}: ${fmt(o.partidos + o.blanco)}`).join(' · ');
+  panel.innerHTML = `
+    <h2>Bogotá D.C.</h2><div class="sub">${v.titulo}</div>
+    <div class="kpis">
+      <div class="kpi"><b>${fmt(validos)}</b><span>Votos válidos</span></div>
+      <div class="kpi"><b>${fmt(v.blanco)}</b><span>Votos en blanco · ${pct(v.blanco/validos)}</span></div>
+      <div class="kpi"><b>${fmt(v.nulos)}</b><span>Votos nulos</span></div>
+      <div class="kpi"><b>${fmt(v.no_marcados)}</b><span>Tarjetas no marcadas</span></div>
+    </div>
+    <h3>Partidos</h3>${barras(partidos, validos, 12)}
+    <h3>Candidatos más votados en Bogotá</h3>${tablaCand(v.candidatos)}
+    <p class="note">Los porcentajes son sobre votos válidos (partidos + voto en blanco).
+    Los votos depositados solo por el partido, sin marcar un candidato, cuentan para el partido pero no aparecen en la lista de candidatos.
+    ${v.puestos_cobertura ? `Los puntos del mapa son ${fmt(D.puestos.length)} puestos con ubicación conocida y suman el ${pct(v.puestos_cobertura[0]/v.puestos_cobertura[1])} de los votos válidos de Bogotá; los demás puestos de 2022 no se pudieron ubicar, pero sus votos sí están en los totales.` : ''}
+    Hay votos sin localidad en el mapa, que sí se suman al total de la ciudad: ${fm}.</p>
+    <p class="note">Fuente: Registraduría Nacional del Estado Civil, resultados de escrutinio Congreso 2022. Límites de localidades: IDECA, Datos Abiertos Bogotá.</p>`;
+}
+function panelLocalidad(cod){
+  const t = totalesLoc(cod), nom = D.localidades[cod];
+  if (!t) { panelCiudad(); return; }
+  const l = t.l, ciudad = V();
+  const gan = t.partidos[0];
+  panel.innerHTML = `
+    <button class="back" id="volver">← Toda Bogotá</button>
+    <h2>${nom}</h2><div class="sub">Localidad ${cod} · ${ciudad.titulo}</div>
+    <div class="kpis">
+      <div class="kpi"><b>${fmt(t.validos)}</b><span>Votos válidos</span></div>
+      <div class="kpi"><b>${pct(gan[1]/t.validos)}</b><span>${nombreCorto(gan[0])}</span></div>
+      <div class="kpi"><b>${fmt(l.blanco)}</b><span>En blanco · ${pct(l.blanco/t.validos)}</span></div>
+      <div class="kpi"><b>${fmt(l.puestos)}</b><span>Puestos de votación</span></div>
+    </div>
+    <h3>Partidos</h3>${barras(t.partidos, t.validos, 12)}
+    <h3>Candidatos más votados en ${nom}</h3>${tablaCand(l.candidatos)}
+    <p class="note">Nulos: ${fmt(l.nulos)} · No marcados: ${fmt(l.no_marcados)}</p>`;
+  document.getElementById('volver').onclick = () => { seleccion = null; redibujar(); };
+}
+
+// ---------- Controles ----------
+function llenarModos(){
+  const sel = document.getElementById('selModo');
+  sel.innerHTML = '<option value="ganador">Partido más votado</option>' +
+    V().partidos.slice(0, 14).map(([p]) => `<option value="${p.replace(/"/g,'&quot;')}">% ${nombreCorto(p)}</option>`).join('');
+  if (modo !== 'ganador' && !V().partidos.some(([p]) => p === modo)) modo = 'ganador';
+  sel.value = modo;
+}
+document.getElementById('selModo').onchange = e => { modo = e.target.value; redibujar(); };
+document.querySelectorAll('#segVista button').forEach(b => b.onclick = () => {
+  vista = b.dataset.v;
+  document.querySelectorAll('#segVista button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  llenarModos(); redibujar();
+});
+
+// ---------- Arranque ----------
+(async () => {
+  try { D = await (await fetch('datos.json')).json(); }
+  catch (e) { aviso('No se pudo leer <code>datos.json</code>. Si abriste el archivo con doble clic, súbelo a GitHub Pages o ábrelo con un servidor local.'); return; }
+  llenarModos(); panelCiudad(); dibujarPuestos(); dibujarLeyenda();
+  try {
+    const r = await fetch('localidades.geojson');
+    if (!r.ok) throw new Error('falta');
+    geo = await r.json();
+  } catch (e) {
+    if (D.puestos) map.fitBounds(L.latLngBounds(D.puestos.filter(p => p.z !== 20).map(p => [p.la, p.lo])), {padding:[10,10]});
+    aviso('Falta el mapa de localidades. Descarga el GeoJSON de <b>Localidad. Bogotá D.C.</b> (IDECA) desde Datos Abiertos Bogotá, cámbiale el nombre a <code>localidades.geojson</code> y súbelo junto a <code>index.html</code>.');
+    return;
+  }
+  let sinCodigo = 0, proyectado = false;
+  for (const f of geo.features) {
+    f.properties.__cod = codigoDe(f.properties);
+    if (!f.properties.__cod) sinCodigo++;
+    const c = JSON.stringify(f.geometry.coordinates).match(/-?\d+\.?\d*/);
+    if (c && Math.abs(+c[0]) > 180) proyectado = true;
+  }
+  if (proyectado) { aviso('El GeoJSON viene en coordenadas planas. Descarga la versión en coordenadas geográficas (WGS84 / EPSG:4326).'); return; }
+  if (sinCodigo) console.warn(sinCodigo, 'polígonos sin localidad reconocida', geo.features.filter(f=>!f.properties.__cod).map(f=>f.properties));
+  capa = L.geoJSON(geo, {
+    style: estilo,
+    onEachFeature: (f, ly) => {
+      const cod = f.properties.__cod; if (!cod) return;
+      ly.bindTooltip(tooltip(cod), {sticky:true, className:'tt'});
+      ly.on('click', () => { seleccion = cod; redibujar(); if (window.innerWidth < 860) panel.scrollIntoView({behavior:'smooth'}); });
+      ly.on('mouseover', () => ly.setStyle({weight:2.5, color:'#111'}));
+      ly.on('mouseout', () => capa.resetStyle(ly));
+    }
+  }).addTo(map);
+  // Encuadrar la zona urbana (Sumapaz es enorme y deja la ciudad diminuta)
+  const urb = L.featureGroup(capa.getLayers().filter(ly => ly.feature.properties.__cod && ly.feature.properties.__cod !== 20));
+  map.fitBounds((urb.getLayers().length ? urb : capa).getBounds(), {padding:[10,10]});
+})();
+</script>
+</body>
+</html>
