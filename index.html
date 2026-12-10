@@ -427,15 +427,37 @@ segmento('segVista', v => { vista = v; llenarModos(); redibujar(); });
 segmento('segNivel', v => { nivel = v; redibujar(); });
 
 // ---------- Arranque ----------
+const VERSION = '2026-12-09c'; // cambiarla al subir datos nuevos evita que el navegador use copias viejas
+function enPoligono(x, y, geom){ // regla par-impar sobre todos los anillos (respeta huecos)
+  const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
+  let dentro = false;
+  for (const poly of polys) for (const ring of poly)
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) dentro = !dentro;
+    }
+  return dentro;
+}
+function asignarUPZ(geo){ // por si datos.json no trae la UPZ de cada puesto
+  D.upz = D.upz || {};
+  for (const f of geo.features) if (!D.upz[f.properties.codigo]) D.upz[f.properties.codigo] = {n: f.properties.nombre, z: f.properties.loc};
+  let n = 0;
+  for (const p of D.puestos) {
+    if (p.u) continue;
+    const f = geo.features.find(f => enPoligono(p.lo, p.la, f.geometry));
+    if (f) { p.u = f.properties.codigo; n++; }
+  }
+  if (n) console.info('UPZ asignadas en el navegador a', n, 'puestos');
+}
 async function cargarGeo(url){
-  const r = await fetch(url); if (!r.ok) throw new Error(url);
+  const r = await fetch(url + '?v=' + VERSION); if (!r.ok) throw new Error(url);
   const g = await r.json();
   const c = JSON.stringify(g.features[0].geometry.coordinates).match(/-?\d+\.?\d*/);
   if (c && Math.abs(+c[0]) > 180) throw new Error('proyectado');
   return g;
 }
 (async () => {
-  try { D = await (await fetch('datos.json')).json(); }
+  try { D = await (await fetch('datos.json?v=' + VERSION)).json(); }
   catch (e) { aviso('No se pudo leer <code>datos.json</code>. Si abriste el archivo con doble clic, súbelo a GitHub Pages o ábrelo con un servidor local.'); return; }
   llenarModos(); panelCiudad(); dibujarPuestos(); dibujarLeyenda();
   const [gl, gu] = await Promise.allSettled([cargarGeo('localidades.geojson'), cargarGeo('upz.geojson')]);
@@ -443,7 +465,7 @@ async function cargarGeo(url){
     for (const f of gl.value.features) f.properties.__cod = codigoDe(f.properties);
     capas.loc = crearCapa(gl.value, 'loc');
   }
-  if (gu.status === 'fulfilled') capas.upz = crearCapa(gu.value, 'upz');
+  if (gu.status === 'fulfilled') { asignarUPZ(gu.value); capas.upz = crearCapa(gu.value, 'upz'); }
   else document.querySelector('#segNivel [data-v=upz]').disabled = true;
   if (!capas.loc && !capas.upz) {
     aviso('Faltan los archivos <code>localidades.geojson</code> y <code>upz.geojson</code>. Súbelos junto a <code>index.html</code>.');
