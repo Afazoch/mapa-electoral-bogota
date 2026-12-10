@@ -23,6 +23,8 @@
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font-family:"Source Sans 3",Arial,sans-serif;font-size:15px;line-height:1.4}
 header{padding:14px 20px 10px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.logo img{display:block;height:44px;width:auto}
 h1{margin:0;font-size:22px;font-weight:700;letter-spacing:-.01em}
 .sub{color:var(--muted);font-size:14px;margin-top:2px}
 .controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin-top:12px}
@@ -74,6 +76,7 @@ td small{color:var(--muted);display:block;font-size:12px}
 .leaflet-container{font-family:inherit}
 @media (max-width:860px){
   header{padding:12px 16px 10px}
+  .logo img{height:30px}
   .controls>div{width:100%}
   #selModo{width:100%}
   main{display:block;height:auto}
@@ -84,8 +87,16 @@ td small{color:var(--muted);display:block;font-size:12px}
 </head>
 <body>
 <header>
-  <h1>Mapa electoral de Bogotá · Congreso 2022</h1>
-  <div class="sub">Votos por localidad, elecciones del 13 de marzo de 2022. Haz clic en una localidad, una UPZ o un puesto de votación para ver el detalle.</div>
+  <div class="top">
+    <div>
+      <h1>Mapa electoral de Bogotá · Congreso 2022</h1>
+      <div class="sub">Votos por localidad, elecciones del 13 de marzo de 2022. Haz clic en una localidad, una UPZ o un puesto de votación para ver el detalle.</div>
+    </div>
+    <picture class="logo">
+      <source srcset="logo-contracorriente-blanco.png" media="(prefers-color-scheme: dark)">
+      <img src="logo-contracorriente-negro.png" alt="ContraCorriente" width="141" height="36">
+    </picture>
+  </div>
   <div class="controls">
     <div class="seg" id="segVista" role="group" aria-label="Corporación">
       <button data-v="senado" aria-pressed="true">Senado</button>
